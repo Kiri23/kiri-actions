@@ -1,0 +1,120 @@
+name: pm-actividad
+description: >
+  Record default-branch commits, pull requests, and issues into a daily GitHub
+  Projects v2 activity draft ("🤖 YYYY-MM-DD · <Area> · actividad") and keep
+  PR/issue project item statuses in sync.
+
+inputs:
+  project-number:
+    description: GitHub Projects v2 number (for example, 1).
+    required: true
+  area:
+    description: Option name for the Area single-select field in the project.
+    required: true
+  token:
+    description: >
+      Classic PAT with only the `project` scope. The default GITHUB_TOKEN
+      cannot access user-owned GitHub Projects v2. If empty (such as fork PRs
+      or Dependabot runs), the action exits cleanly with code 0.
+    required: true
+  owner:
+    description: GitHub Project owner login (defaults to the repository owner).
+    required: false
+    default: ${{ github.repository_owner }}
+  owner-type:
+    description: GraphQL owner type for the project (`user` or `organization`).
+    required: false
+    default: user
+  timezone:
+    description: IANA timezone name used to map event timestamps to local dates.
+    required: false
+    default: UTC
+  field-area:
+    description: Name of the single-select field storing the area.
+    required: false
+    default: Área
+  field-status:
+    description: Name of the single-select field storing item status.
+    required: false
+    default: Status
+  field-done-date:
+    description: Name of the date field storing completion dates (created if missing).
+    required: false
+    default: Hecho el
+  status-done:
+    description: Status option name used for completed items and daily activity drafts.
+    required: false
+    default: Done
+  status-review:
+    description: Status option name used when a non-draft pull request is opened.
+    required: false
+    default: In review
+  status-backlog:
+    description: Status option name used when an issue is opened without a status.
+    required: false
+    default: Backlog
+  pin-prefix:
+    description: Status prefix marking pinned items that automation must never modify.
+    required: false
+    default: "📍"
+  live-status-rules:
+    description: >
+      Optional multiline TSV of live-status rules for open issues:
+      owner/repo#N<TAB>regex_with_one_number_group<TAB>status_if_nonzero<TAB>status_if_zero
+    required: false
+    default: ""
+  dry-run:
+    description: Print planned changes without writing to GitHub Projects.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Record project activity
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TZ: ${{ inputs.timezone }}
+        INPUT_OWNER: ${{ inputs.owner }}
+        INPUT_OWNER_TYPE: ${{ inputs.owner-type }}
+        INPUT_PROJECT_NUMBER: ${{ inputs.project-number }}
+        INPUT_AREA: ${{ inputs.area }}
+        INPUT_FIELD_AREA: ${{ inputs.field-area }}
+        INPUT_FIELD_STATUS: ${{ inputs.field-status }}
+        INPUT_FIELD_DONE_DATE: ${{ inputs.field-done-date }}
+        INPUT_STATUS_DONE: ${{ inputs.status-done }}
+        INPUT_STATUS_REVIEW: ${{ inputs.status-review }}
+        INPUT_STATUS_BACKLOG: ${{ inputs.status-backlog }}
+        INPUT_PIN_PREFIX: ${{ inputs.pin-prefix }}
+        INPUT_LIVE_STATUS_RULES: ${{ inputs.live-status-rules }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        if [ -z "$GH_TOKEN" ]; then
+          echo "pm-actividad: sin token (¿PR de fork/Dependabot o falta el secreto?); nada que hacer."
+          exit 0
+        fi
+        args=(
+          --event-path="$GITHUB_EVENT_PATH"
+          --event-name="$GITHUB_EVENT_NAME"
+          --repo="$GITHUB_REPOSITORY"
+          --owner="$INPUT_OWNER"
+          --owner-type="$INPUT_OWNER_TYPE"
+          --project-number="$INPUT_PROJECT_NUMBER"
+          --area="$INPUT_AREA"
+          --timezone="$TZ"
+          --field-area="$INPUT_FIELD_AREA"
+          --field-status="$INPUT_FIELD_STATUS"
+          --field-done-date="$INPUT_FIELD_DONE_DATE"
+          --status-done="$INPUT_STATUS_DONE"
+          --status-review="$INPUT_STATUS_REVIEW"
+          --status-backlog="$INPUT_STATUS_BACKLOG"
+          --pin-prefix="$INPUT_PIN_PREFIX"
+        )
+        if [ -n "$INPUT_LIVE_STATUS_RULES" ]; then
+          args+=(--live-status-rules="$INPUT_LIVE_STATUS_RULES")
+        fi
+        if [ "$INPUT_DRY_RUN" = "true" ]; then
+          args+=(--dry-run)
+        fi
+        python3 "$GITHUB_ACTION_PATH/actividad.py" "${args[@]}"
